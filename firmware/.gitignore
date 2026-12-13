@@ -1,0 +1,7 @@
+Objects/
+Listings/
+__pycache__/
+**/__pycache__/
+Debug/*.bin
+Debug/*.log
+Power_uTrace.uvguix.*

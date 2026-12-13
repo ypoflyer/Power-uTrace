@@ -8,3 +8,10 @@
 *.ecfg -text
 *.tsv -text
 *.md text eol=lf
+*.ttf binary
+*.ico binary
+*.icns binary
+*.png binary
+firmware/** -text
+studio/** -text
+studio/start.sh text eol=lf

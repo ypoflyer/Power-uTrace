@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "power-utrace-studio"
+version = "0.1.32"
+description = "Power-uTrace cross-platform USB power measurement workstation"
+requires-python = ">=3.10"
+dependencies = ["PySide6-Essentials>=6.8,<7", "pyserial>=3.5,<4"]
+
+[project.scripts]
+power-utrace = "power_utrace_studio.__main__:main"
+power-utrace-studio = "power_utrace_studio.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["power_utrace_studio*"]
+
+[tool.setuptools.package-data]
+power_utrace_studio = ["assets/*", "assets/locales/*.json", "assets/locale-fonts/*.ttf"]
