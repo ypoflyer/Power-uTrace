@@ -1,0 +1,10 @@
+*.pdf binary
+*.STL binary
+*.zip binary
+*.eprj3 -text
+*.epcb2 -text
+*.epan2 -text
+*.esch2 -text
+*.ecfg -text
+*.tsv -text
+*.md text eol=lf

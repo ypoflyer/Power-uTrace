@@ -1,0 +1,111 @@
+{
+  "name": "Power-uTrace",
+  "owner_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "creator_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "created_at": "2026-12-13 13:34:11",
+  "updated_at": "2026-12-13 13:34:11",
+  "modifier_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "content": "",
+  "archive": false,
+  "cbb_project": 0,
+  "thumb": "",
+  "ticket": 1,
+  "g_ticket": 1,
+  "boards": [],
+  "block_symbol_attrs_groups": {},
+  "default_sheet": "aeaf7a5fec5cc5ed",
+  "branch_uuid": "",
+  "pcb_count": 0,
+  "format": "folder",
+  "config": {
+    "defaultSheet": "aeaf7a5fec5cc5ed",
+    "settings": {
+      "UNIVERSAL": {
+        "dataType": "UNIVERSAL",
+        "data": {
+          "allowLibRename": true,
+          "defaultNetName": true,
+          "wireMultipleNet": true,
+          "netFlagCrossLayerConnection": true,
+          "netLabelCrossPageConnection": true,
+          "busGenerateNetClass": true,
+          "relevanceDisplayRow": "SINGLE",
+          "relevanceBelongSchPage": "NAME",
+          "relevanceLocation": "ZONE",
+          "multipartCrossLayer": true
+        }
+      }
+    }
+  },
+  "profile": {
+    "boards": {
+      "e2498812d3f939b2": {
+        "uuid": "e2498812d3f939b2",
+        "title": "Board1",
+        "zIndex": 1
+      }
+    },
+    "schematics": {
+      "bf861dbd691d3286": {
+        "uuid": "bf861dbd691d3286",
+        "name": "Schematic1",
+        "board": "e2498812d3f939b2",
+        "source": "",
+        "version": "1795612293130",
+        "updateTime": 1795612293130
+      }
+    },
+    "sheets": {
+      "2ba3dc7cc17ce6fd": {
+        "uuid": "2ba3dc7cc17ce6fd",
+        "title": "MCU&LCD",
+        "schematic_uuid": "bf861dbd691d3286",
+        "zIndex": 2,
+        "source": "",
+        "version": "1797088030685",
+        "updateTime": 1797088030685
+      },
+      "88c68c322f185f02": {
+        "uuid": "88c68c322f185f02",
+        "title": "分流器与采样",
+        "schematic_uuid": "bf861dbd691d3286",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796138145209",
+        "updateTime": 1796138145209
+      },
+      "b2133e757cdbe22f": {
+        "uuid": "b2133e757cdbe22f",
+        "title": "Power",
+        "schematic_uuid": "bf861dbd691d3286",
+        "zIndex": 0.5,
+        "source": "",
+        "version": "1796116602139",
+        "updateTime": 1796116602139
+      }
+    },
+    "pcbs": {
+      "eae6c819881312be": {
+        "uuid": "eae6c819881312be",
+        "title": "PCB1",
+        "board": "e2498812d3f939b2",
+        "zIndex": null,
+        "parent_uuid": "",
+        "source": "",
+        "version": "1797088108753",
+        "updateTime": 1797088108753
+      }
+    },
+    "panels": {
+      "7cb46796b57b79cf": {
+        "uuid": "7cb46796b57b79cf",
+        "title": "Panel",
+        "zIndex": null
+      }
+    },
+    "blockSymbols": {},
+    "owner": {
+      "uuid": ""
+    }
+  }
+}
