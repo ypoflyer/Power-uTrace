@@ -28,8 +28,8 @@ You may copy, share, and adapt the licensed materials for noncommercial purposes
 | --- | --- |
 | [hardware](hardware/) | JLCEDA Pro project. Open [Power-uTrace.eprj3](hardware/Power-uTrace/Power-uTrace.eprj3) with the project folder intact. |
 | [hardware/manufacturing](hardware/manufacturing/) | Schematic and PCB drawings, Gerber and drill data, BOM, and pick-and-place coordinates in millimeters. |
-| [mechanical](mechanical/) | Nine STL files in millimeters. Front cover, rear cover, button, and acrylic cover are enclosure parts. The PCB, display, banana jack, nut, and screw are assembly references. |
-| [manuals](manuals/) | Five-language user manuals for firmware v0.4.17 and Studio v0.1.32. |
+| [mechanical](mechanical/) | Nine STL files in millimeters. Front cover, rear cover, A101 button cap, and acrylic cover are enclosure parts. The PCB assembly, LCD module, banana binding post, nut, and screw are assembly references. |
+| [manuals](manuals/) | [Five-language Power-uTrace Studio v0.1.32 user manual](manuals/Power-uTrace-Studio-v0.1.32-User-Manual-Five-Languages.pdf). |
 | [firmware](firmware/) | STM32F103 application v0.4.19 and USB bootloader source. |
 | [studio](studio/) | Power-uTrace Studio v0.1.32 source for Windows, macOS, and Linux. |
 
