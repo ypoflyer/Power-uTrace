@@ -15,3 +15,4 @@
 firmware/** -text
 studio/** -text
 studio/start.sh text eol=lf
+images/*.jpg binary

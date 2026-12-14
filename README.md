@@ -1,5 +1,17 @@
 # Power-uTrace
 
+## Product concept
+
+![Power-uTrace product concept render showing the enclosure, display, and binding posts](images/product-concept.jpg)
+
+## Prototype photos
+
+| Assembled prototype | PCB inside the enclosure |
+| --- | --- |
+| ![Power-uTrace prototype powered on with test leads attached](images/prototype-front.jpg) | ![Populated Power-uTrace PCB mounted inside the open enclosure](images/prototype-pcb.jpg) |
+
+## Repository contents
+
 | Directory | Contents |
 | --- | --- |
 | [hardware](hardware/) | JLCEDA Pro project. Open [Power-uTrace.eprj3](hardware/Power-uTrace/Power-uTrace.eprj3) with the project folder intact. |
