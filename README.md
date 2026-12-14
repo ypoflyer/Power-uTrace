@@ -1,5 +1,17 @@
 # Power-uTrace
 
+## License / 许可
+
+Copyright © 2026 Hongliang Lei and the Power-uTrace contributors.
+
+All original Power-uTrace materials in this repository are available under the [Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International license (CC BY-NC-SA 4.0)](LICENSE). This covers the hardware schematics and PCB files, manufacturing exports, mechanical designs, firmware and bootloader source, Studio source, manuals, photos, and renders. See the [third-party notices](THIRD-PARTY-NOTICES.md) for material governed by upstream terms.
+
+You may copy, share, and adapt the licensed materials for noncommercial purposes. When sharing, credit the Power-uTrace project and the applicable authors, link to the license, and indicate whether you made changes. Share adaptations under CC BY-NC-SA 4.0 or a compatible license. For commercial use, [contact the project owner](https://github.com/ypoflyer) to request separate permission.
+
+本仓库的 Power-uTrace 原创资料统一采用 [知识共享 署名—非商业性使用—相同方式共享 4.0 国际许可协议（CC BY-NC-SA 4.0）](LICENSE)。适用范围包括原理图、PCB、生产文件、结构设计、固件和引导程序源码、Studio 源码、用户手册、照片和渲染图。第三方内容适用其各自的条款，详见 [第三方许可说明](THIRD-PARTY-NOTICES.md)。
+
+你可以出于非商业目的复制、分享和修改这些资料。分享时请注明 Power-uTrace 项目及相关作者、提供许可链接，并说明是否有修改。公开分享改编作品时，请使用相同或兼容的许可。商业用途请[联系项目所有者](https://github.com/ypoflyer)申请单独授权。
+
 ## Product concept
 
 ![Power-uTrace product concept render showing the enclosure, display, and binding posts](images/product-concept.jpg)
