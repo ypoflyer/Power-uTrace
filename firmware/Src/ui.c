@@ -25,6 +25,7 @@ static bool engineering_ui, view_engineering;
 static uint8_t mode_ui, selection;
 static uint32_t draft, last_action, last_frame, message_until;
 #define TREND_BUCKETS 100U
+#define RECENT_BUCKETS 10U
 #define TREND_PERIOD_US 100000ULL
 #define TREND_GAP 1U
 /* Display-only statistics. Never feed nominal previews into metrology counters. */
@@ -43,6 +44,13 @@ typedef struct {
     uint8_t range;
 } trend_window_t;
 static trend_bucket_t history[TREND_BUCKETS], bucket;
+typedef struct {
+    int64_t sum, peak;
+    uint16_t count;
+} power_bucket_t;
+/* The shorter power ring follows the current ring's bucket boundaries. */
+static power_bucket_t power_history[RECENT_BUCKETS], power_bucket;
+static uint64_t power_run_started_us, last_power_sample_us;
 static uint16_t history_count, history_next;
 static uint64_t bucket_id, last_sample_us;
 static uint32_t trend_revision;
@@ -66,6 +74,7 @@ static const char *view_message;
 static char main_number[24], main_unit[16], voltage_number[24], power_number[24], charge_number[24], energy_number[24];
 static const char *recent_status;
 static char average_number[24], peak_number[24], target_number[24];
+static char average_power[24], peak_power[24];
 /* Display-only ADS moving mean, fed once per conversion, on every page.
  * 32 slots cover 0.7 seconds at the configured ~27 current conversions/s. */
 static bool display_filter_valid;
@@ -146,28 +155,19 @@ static void fmt_fixed(char *dst,size_t size,int64_t milli,const char *unit)
     uint64_t magnitude=milli<0?(uint64_t)(-milli):(uint64_t)milli;
     (void)snprintf(dst,size,"%s%lu.%03lu%s",milli<0?"-":"",(unsigned long)(magnitude/1000U),(unsigned long)(magnitude%1000U),unit);
 }
-static void fmt_current(const preview_t *p,char *number,size_t size,char *unit)
+static uint64_t magnitude(int64_t value)
 {
-    if(!p->i_ready){strcpy(number,"---");strcpy(unit,"");return;}
-    uint8_t r=p->range<=3U?p->range:3U;
-    static const uint32_t steps[4]={100U,1000U,10000U,100000U};
-    uint32_t step=steps[r]*(p->source==2U?1U:10U);
-    int64_t n=p->current_nA;
-    uint64_t ticks=((uint64_t)(n<0?-n:n)+step/2U)/step;
-    uint64_t rounded=ticks*step;
-    uint32_t unit_scale=rounded>=1000000ULL?1000000U:1000U;
-    uint32_t decimals=0;
-    for(uint32_t precision=step;precision<unit_scale;precision*=10U){++decimals;}
-    const char *sign=n<0 && ticks?"-":"";
-    if(decimals){(void)snprintf(number,size,"%s%lu.%0*lu",sign,(unsigned long)(rounded/unit_scale),(int)decimals,(unsigned long)((rounded%unit_scale)/step));}
-    else{(void)snprintf(number,size,"%s%lu",sign,(unsigned long)(rounded/unit_scale));}
-    strcpy(unit,unit_scale==1000U?"uA":"mA");
+    return value<0?(uint64_t)(-(value+1))+1U:(uint64_t)value;
 }
-static void fmt_current_value(char *dst,size_t size,int32_t value,uint8_t range)
+static bool fmt_reading(char *dst,size_t size,int64_t value,const char *micro,const char *milli)
 {
-    char number[24],unit[4];preview_t p={0};p.i_ready=true;p.current_nA=value;p.source=1U;p.range=range;
-    fmt_current(&p,number,sizeof(number),unit);
-    (void)snprintf(dst,size,"%s %s",number,unit);
+    uint64_t n=magnitude(value);
+    bool use_milli=n>=999950U;
+    uint32_t step=use_milli?100000U:100U;
+    uint32_t tenths=(uint32_t)((n+step/2U)/step);
+    (void)snprintf(dst,size,"%s%lu.%lu%s",value<0 && tenths?"-":"",
+                   (unsigned long)(tenths/10U),(unsigned long)(tenths%10U),use_milli?milli:micro);
+    return use_milli;
 }
 static void push_display_current(const preview_t *p,uint64_t now)
 {
@@ -203,7 +203,6 @@ void Ui_OnPrecision(const measurement_t *m)
     preview_t p;Calibration_Preview(m,Board_TimeUs(),&p);
     push_display_current(&p,m->i_time_us);
 }
-static uint64_t magnitude(int64_t value) {return (uint64_t)(value<0?-value:value);}
 static int32_t peak_current(const trend_window_t *w)
 {
     return magnitude(w->minimum)>magnitude(w->maximum)?w->minimum:w->maximum;
@@ -235,6 +234,22 @@ static void trend_window(uint32_t slots,uint64_t now,trend_window_t *out)
         out->sum+=b->sum;out->count+=b->count;
     }
     if(out->count){out->average=(int32_t)(out->sum/(int64_t)out->count);}
+}
+static void recent_power_window(uint64_t now)
+{
+    int64_t sum=0,peak=0;
+    uint32_t count=0,shift=trend_shift(now);
+    for(uint32_t age=shift;age<RECENT_BUCKETS && age-shift<history_count;++age) {
+        uint32_t index=(history_next+TREND_BUCKETS-1U-(age-shift))%RECENT_BUCKETS;
+        const power_bucket_t *b=&power_history[index];
+        sum+=b->sum;count+=b->count;
+        if(magnitude(b->peak)>magnitude(peak)){peak=b->peak;}
+    }
+    if(count) {
+        fmt_reading(average_power,sizeof(average_power),sum/(int64_t)count," uW"," mW");
+        fmt_reading(peak_power,sizeof(peak_power),peak," uW"," mW");
+        if(count<1000U){recent_status=UI("有缺口","Gaps");}
+    }
 }
 static uint32_t nice_limit(uint64_t value)
 {
@@ -281,7 +296,10 @@ static void prepare_trend(uint64_t now)
     fmt_axis(wave_mid_label,sizeof(wave_mid_label),((int64_t)wave_upper+wave_lower)/2);
     fmt_axis(wave_bottom_label,sizeof(wave_bottom_label),wave_lower);
     wave_zero_y=trend_y(0);
-    if(w.count){fmt_current_value(wave_average,sizeof(wave_average),w.average,w.range);fmt_current_value(wave_peak,sizeof(wave_peak),peak_current(&w),w.range);}
+    if(w.count){
+        fmt_reading(wave_average,sizeof(wave_average),w.average," uA"," mA");
+        fmt_reading(wave_peak,sizeof(wave_peak),peak_current(&w)," uA"," mA");
+    }
     else{strcpy(wave_average,"---");strcpy(wave_peak,"---");}
     uint32_t shift=trend_shift(now);
     for(uint32_t i=0;i<TREND_BUCKETS;++i) {
@@ -318,27 +336,38 @@ static void prepare_view(void)
            display_filter_revision==Calibration_Revision() && display_filter_config==view.config_rev) {
             shown.current_nA=display_current_nA;
         } else if(held) {shown.current_nA=display_current_nA;shown.range=view.range;}
-        fmt_current(&shown,main_number,sizeof(main_number),main_unit);
-        if(clipped){strcpy(main_number,"OL");}
+        if(shown.i_ready) {
+            bool milli=fmt_reading(main_number,sizeof(main_number),shown.current_nA,"","");
+            strcpy(main_unit,milli?"mA":"uA");
+        } else {
+            strcpy(main_number,clipped?"OL":"---");
+            main_unit[0]='\0';
+        }
         fmt_fixed(target_number,sizeof(target_number),view.setpoint_uV/1000U," V");
         preview_t voltage_reading=reading;
         if(!voltage_reading.v_ready){Calibration_Preview(&view.fast,now,&voltage_reading);}
         if(voltage_reading.v_ready){fmt_fixed(voltage_number,sizeof(voltage_number),voltage_reading.voltage_uV/1000U," V");}
         else{strcpy(voltage_number,"--- V");}
-        trend_window_t recent;trend_window(10U,now,&recent);
+        trend_window_t recent;trend_window(RECENT_BUCKETS,now,&recent);
         bool fresh=trend_seen && now>=last_sample_us && now-last_sample_us<=view.stale_us;
-        if(recent.slots==10U && recent.count && fresh) {
-            fmt_current_value(average_number,sizeof(average_number),recent.average,recent.range);
-            fmt_current_value(peak_number,sizeof(peak_number),peak_current(&recent),recent.range);
+        if(recent.slots==RECENT_BUCKETS && recent.count && fresh) {
+            fmt_reading(average_number,sizeof(average_number),recent.average," uA"," mA");
+            fmt_reading(peak_number,sizeof(peak_number),peak_current(&recent)," uA"," mA");
             recent_status=recent.count>=1000U?NULL:UI("有缺口","Gaps");
         } else {
             strcpy(average_number,"---");strcpy(peak_number,"---");
-            recent_status=recent.slots<10U && fresh?UI("采集中","Wait"):UI("无数据","None");
+            recent_status=recent.slots<RECENT_BUCKETS && fresh?UI("采集中","Wait"):UI("无数据","None");
+        }
+        strcpy(average_power,"---");strcpy(peak_power,"---");
+        if(on && !clipped && recent.slots==RECENT_BUCKETS && view.on_at_us==power_run_started_us && now>=view.on_at_us &&
+           now-view.on_at_us>=RECENT_BUCKETS*TREND_PERIOD_US && last_power_sample_us &&
+           now>=last_power_sample_us && now-last_power_sample_us<=view.stale_us) {
+            recent_power_window(now);
         }
         if(on && !clipped && reading.i_ready && reading.v_ready) {
             int64_t nw=(int64_t)reading.current_nA*reading.voltage_uV/1000000LL;
-            fmt_fixed(power_number,sizeof(power_number),nw/1000LL," mW");
-        } else {strcpy(power_number,"--- mW");}
+            fmt_reading(power_number,sizeof(power_number),nw," uW"," mW");
+        } else {strcpy(power_number,"---");}
     } else if(view.page==PAGE_STATS) {
         if(Calibration_IsValid()) {
             fmt_fixed(charge_number,sizeof(charge_number),view.counters.charge_nC/3600LL,"");
@@ -413,16 +442,18 @@ static void body_live(void)
     rect(12,56,180,62,PANEL);
     text(20,67,main_number,CYAN,2);
     text(168,85,main_unit,CYAN,1);
-    rect(12,126,180,66,PANEL);
+    rect(12,126,296,66,PANEL);
     text(20,130,UI("近1秒统计","Last 1 s"),MUTED,1);
-    text(144,130,recent_status,AMBER,1);
+    text(104,130,UI("电流","Current"),MUTED,1);
+    text(212,130,UI("功率","Power"),MUTED,1);
+    text(252,130,recent_status,AMBER,1);
     text(20,151,UI("平均","Avg"),MUTED,1);text(68,151,average_number,TEXT,1);
     text(20,173,UI("峰值","Peak"),MUTED,1);text(68,173,peak_number,CYAN,1);
-    rect(202,32,106,98,PANEL);
-    text(210,36,UI("目标电压","Set voltage"),MUTED,1);text(210,57,target_number,TEXT,1);
-    text(210,83,UI("实际电压","DUT voltage"),MUTED,1);text(210,104,voltage_number,CYAN,1);
-    rect(202,138,106,54,PANEL);
-    text(210,143,UI("瞬时功率","Power"),MUTED,1);text(210,166,power_number,TEXT,1);
+    text(192,151,average_power,TEXT,1);text(192,173,peak_power,CYAN,1);
+    rect(202,30,106,92,PANEL);
+    text(210,30,UI("目标电压","Set voltage"),MUTED,1);text(210,45,target_number,TEXT,1);
+    text(210,60,UI("实际电压","DUT voltage"),MUTED,1);text(210,75,voltage_number,CYAN,1);
+    text(210,90,UI("瞬时功率","Inst. power"),MUTED,1);text(210,105,power_number,TEXT,1);
 }
 static void body_wave(void)
 {
@@ -532,21 +563,31 @@ void Ui_OnSample(const fast_sample_t *s)
     if(!trend_seen || revision!=trend_revision) {
         trend_seen=true;trend_revision=revision;history_count=history_next=0;bucket_id=id;
         last_sample_us=0;trend_range=255;memset(&bucket,0,sizeof(bucket));bucket.flags=TREND_GAP;
+        memset(power_history,0,sizeof(power_history));memset(&power_bucket,0,sizeof(power_bucket));
+        power_run_started_us=last_power_sample_us=0;
     }
     if(s->t_us<=last_sample_us){bucket.flags|=TREND_GAP;return;}
+    bool powered=(s->quality&Q_OUTPUT_ON) && g_device.output==OUTPUT_ON && s->t_us>=g_device.on_at_us;
+    if(powered && power_run_started_us!=g_device.on_at_us) {
+        memset(power_history,0,sizeof(power_history));memset(&power_bucket,0,sizeof(power_bucket));
+        power_run_started_us=g_device.on_at_us;last_power_sample_us=0;
+    }
     if(id>bucket_id) {
         uint64_t steps=id-bucket_id;
+        if(steps>=RECENT_BUCKETS){memset(power_history,0,sizeof(power_history));}
         if(steps>=TREND_BUCKETS){history_count=history_next=0;}
         else {
             bucket.average=bucket.count?(int32_t)(bucket.sum/(int64_t)bucket.count):0;
+            if(steps<RECENT_BUCKETS){power_history[history_next%RECENT_BUCKETS]=power_bucket;}
             history[history_next]=bucket;history_next=(uint16_t)((history_next+1U)%TREND_BUCKETS);
             if(history_count<TREND_BUCKETS){++history_count;}
             for(uint32_t i=1;i<(uint32_t)steps;++i) {
+                memset(&power_history[history_next%RECENT_BUCKETS],0,sizeof(power_bucket));
                 memset(&history[history_next],0,sizeof(history[0]));history[history_next].flags=TREND_GAP;
                 history_next=(uint16_t)((history_next+1U)%TREND_BUCKETS);if(history_count<TREND_BUCKETS){++history_count;}
             }
         }
-        memset(&bucket,0,sizeof(bucket));bucket_id=id;
+        memset(&bucket,0,sizeof(bucket));memset(&power_bucket,0,sizeof(power_bucket));bucket_id=id;
     }
     if((last_sample_us && s->t_us-last_sample_us!=FAST_PERIOD_US) || trend_range!=s->range){bucket.flags|=TREND_GAP;}
     last_sample_us=s->t_us;trend_range=s->range;
@@ -556,12 +597,22 @@ void Ui_OnSample(const fast_sample_t *s)
     if(!bucket.count || p.current_nA>bucket.maximum){bucket.maximum=p.current_nA;}
     if(s->range>bucket.range){bucket.range=s->range;}
     bucket.sum+=p.current_nA;++bucket.count;
+    if(powered && p.v_ready) {
+        int64_t nw=(int64_t)p.current_nA*p.voltage_uV/1000000LL;
+        power_bucket.sum+=nw;
+        if(magnitude(nw)>magnitude(power_bucket.peak)){power_bucket.peak=nw;}
+        ++power_bucket.count;last_power_sample_us=s->t_us;
+    }
 }
 #ifdef FW_HOST_TEST
-void Ui_TestFormatCurrent(int32_t value,uint8_t range,uint8_t source,char *out)
+void Ui_TestFormatReading(int64_t value,bool power,char *out)
 {
-    preview_t p={0};char number[24],unit[4];p.current_nA=value;p.range=range;p.source=source;p.i_ready=true;
-    fmt_current(&p,number,sizeof(number),unit);(void)snprintf(out,32,"%s %s",number,unit);
+    fmt_reading(out,32,value,power?" uW":" uA",power?" mW":" mA");
+}
+void Ui_TestPowerReadouts(char *out)
+{
+    prepare_view();
+    (void)snprintf(out,96,"%s|%s|%s",average_power,peak_power,power_number);
 }
 void Ui_TestCurrent(int32_t *out)
 {

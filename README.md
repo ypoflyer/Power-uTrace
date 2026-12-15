@@ -1,5 +1,7 @@
 # Power-uTrace
 
+[Download the latest firmware and Power-uTrace Studio](https://github.com/ypoflyer/Power-uTrace/releases/latest)
+
 ## License / 许可
 
 Copyright © 2026 Hongliang Lei and the Power-uTrace contributors.
@@ -30,7 +32,7 @@ You may copy, share, and adapt the licensed materials for noncommercial purposes
 | [hardware/manufacturing](hardware/manufacturing/) | Schematic and PCB drawings, Gerber and drill data, BOM, and pick-and-place coordinates in millimeters. |
 | [mechanical](mechanical/) | Nine STL files in millimeters. Front cover, rear cover, A101 button cap, and acrylic cover are enclosure parts. The PCB assembly, LCD module, banana binding post, nut, and screw are assembly references. |
 | [manuals](manuals/) | [Five-language Power-uTrace Studio v0.1.32 user manual](manuals/Power-uTrace-Studio-v0.1.32-User-Manual-Five-Languages.pdf). |
-| [firmware](firmware/) | STM32F103 application v0.4.19 and USB bootloader source. |
+| [firmware](firmware/) | STM32F103 application v0.4.20 and USB bootloader source. |
 | [studio](studio/) | Power-uTrace Studio v0.1.32 source for Windows, macOS, and Linux. |
 
 ## Firmware
@@ -40,6 +42,8 @@ Open the applicable project in Keil MDK with Arm Compiler 6 and STM32F1xx_DFP 2.
 - [Standalone application](firmware/Power_uTrace.uvprojx)
 - [Application for boards with the USB bootloader](firmware/Power_uTrace_AppRelocated.uvprojx)
 - [USB bootloader](firmware/Bootloader/Power_uTrace_Bootloader.uvprojx)
+
+The USB update images use the relocated application project. Its default build uses the Chinese display. Add `FW_UI_ENGLISH=1` to the C compiler defines to build the English display.
 
 ## Studio
 
