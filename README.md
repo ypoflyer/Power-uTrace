@@ -30,6 +30,7 @@ You may copy, share, and adapt the licensed materials for noncommercial purposes
 | --- | --- |
 | [hardware](hardware/) | JLCEDA Pro project. Open [Power-uTrace.eprj3](hardware/Power-uTrace/Power-uTrace.eprj3) with the project folder intact. |
 | [hardware/manufacturing](hardware/manufacturing/) | Schematic and PCB drawings, Gerber and drill data, BOM, and pick-and-place coordinates in millimeters. |
+| [hardware/references](hardware/references/) | LCD module reference datasheet for the [YDP200B006-V1](hardware/references/YDP200B006-V1.pdf). |
 | [mechanical](mechanical/) | Nine STL files in millimeters. Front cover, rear cover, A101 button cap, and acrylic cover are enclosure parts. The PCB assembly, LCD module, banana binding post, nut, and screw are assembly references. |
 | [manuals](manuals/) | [Five-language Power-uTrace Studio v0.1.32 user manual](manuals/Power-uTrace-Studio-v0.1.32-User-Manual-Five-Languages.pdf). |
 | [firmware](firmware/) | STM32F103 application v0.4.20 and USB bootloader source. |

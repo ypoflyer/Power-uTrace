@@ -11,5 +11,6 @@ The repository's [CC BY-NC-SA 4.0 license](LICENSE) covers the original material
 | STMicroelectronics device headers and [startup assembly](firmware/Startup/startup_stm32f10x_md.s) from STM32F1xx_DFP | [ST license](firmware/Drivers/STM32F1/LICENSE-SLA0044.txt) and applicable upstream file notices |
 | Noto UI fonts and font-derived firmware bitmaps | SIL Open Font License 1.1, provided with the [firmware](firmware/ThirdParty/OFL-Noto.txt) and [Studio fonts](studio/power_utrace_studio/assets/OFL-Noto.txt) |
 | PySide6 Essentials and pyserial | Installed separately from [Studio's dependency list](studio/requirements.txt). See the [Qt for Python licensing terms](https://doc.qt.io/qtforpython-6/licenses.html) and [pyserial license](https://github.com/pyserial/pyserial/blob/master/LICENSE.txt). |
+| [YDP200B006-V1 LCD module datasheet](hardware/references/YDP200B006-V1.pdf) | Third-party reference document. The original PDF retains its upstream notices. |
 
 Third-party component models, artwork, or other material included in design files or documentation are also subject to any applicable upstream terms.
