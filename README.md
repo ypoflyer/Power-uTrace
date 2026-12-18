@@ -35,6 +35,7 @@ You may copy, share, and adapt the licensed materials for noncommercial purposes
 | [manuals](manuals/) | [Five-language Power-uTrace Studio v0.1.32 user manual](manuals/Power-uTrace-Studio-v0.1.32-User-Manual-Five-Languages.pdf). |
 | [firmware](firmware/) | STM32F103 application v0.4.20 and USB bootloader source. |
 | [studio](studio/) | Power-uTrace Studio v0.1.32 source for Windows, macOS, and Linux. |
+| [testing](testing/) | Dated hardware test reports and measurement evidence. |
 
 ## Firmware
 
