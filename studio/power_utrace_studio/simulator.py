@@ -105,7 +105,7 @@ class SimulatorTransport:
     def dispatch(self, op, p):
         if op == 2:
             caps = bytes.fromhex("ff05000040420f0020aa440088130000801a060000093d00005a62020084d71700048000e8030000010000000c10030010270000010103f180121511")
-            return 0, struct.pack('<I', int.from_bytes(caps[:4], 'little') | FEATURE_CURRENT_RULE | FEATURE_BATTERY) + caps[4:]
+            return 0, struct.pack('<I', int.from_bytes(caps[:4], 'little') | FEATURE_CURRENT_RULE | FEATURE_BATTERY | 0x2000) + caps[4:]
         if op == 0x0703:
             if p:
                 return 2, b''
@@ -151,6 +151,23 @@ class SimulatorTransport:
             struct.pack_into("<IIIII", b, 0, self.voltage, 1000, 100000, self.config_rev, 0)
             b[20:26] = bytes((self.range_mode, self.range, 0, self.owner, self.output, 0))
             return 0, bytes(b)
+        if op == 0x0506 and len(p) == 16:
+            if not self.owner:
+                return 6, b''
+            base, range_id, fast_zero, ads_zero = struct.unpack('<IB3xff', p)
+            if self.output or self.faults or range_id > 3 or range_id != self.range or base != self.cal_revision:
+                return 4, b''
+            if not (0 <= fast_zero <= 4095 and -32768 <= ads_zero <= 32767):
+                return 3, b''
+            updated = bytearray(self.active_calibration)
+            struct.pack_into('<f', updated, 52+16*range_id, fast_zero)
+            struct.pack_into('<f', updated, 52+16*(4+range_id), ads_zero)
+            if updated != self.active_calibration:
+                if base == 0xFFFFFFFF:
+                    return 8, b''
+                struct.pack_into('<I', updated, 4, base+1)
+                self.active_calibration = bytes(updated)
+            return 0, struct.pack('<II', self.cal_revision, zlib.crc32(self.active_calibration))
         if op == 0x0501 and p in (b'\0', b'\1'):
             blob = self.active_calibration if p == b'\0' else self.staged_calibration
             return (0, blob) if blob is not None else (4, b'')

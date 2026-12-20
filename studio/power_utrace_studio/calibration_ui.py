@@ -488,6 +488,7 @@ class CalibrationEditor(QWidget):
         demo = self.host.metadata['demo']
         details = (self.model_preview.text().replace(tr('尚未写入。'), '')+tr('\n本次只修改补偿，所有档位校准系数保留。\n')
                    if self.candidate_kind == 'selfload' else
+                   tr('本次仅更新选中量程的 FAST / ADS 零点，增益及其他档位保持原值。\n')+
                    tr('本次更新 {0} 条系数；其余项目以预览为准。\n', str(len(self.report))))
         answer = QMessageBox.question(self, tr('确认校准写入'),
             (tr('当前为 DEMO，只更新演示模型。\n') if demo else tr('将替换当前设备的校准表。\n'))+

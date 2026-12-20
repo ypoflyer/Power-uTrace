@@ -228,6 +228,8 @@ class MainWindow(QMainWindow):
         self.status_host = 0
         self.dirty_voltage = False
         self.pending_actions = {}
+        self.zero_busy = False
+        self.zero_event = None
         self.voltage_feedback = ("", 0)
         self.control_feedback_until = 0
         self.recording = None
@@ -451,6 +453,9 @@ class MainWindow(QMainWindow):
         output_layout.insertWidget(3, self.output_button)
         self.off_button = button(caption('关闭输出  ·  Esc'), lambda: self.send("off"), "Stop")
         output_layout.insertWidget(4, self.off_button)
+        self.zero_button = button(caption('电流清零'), self.start_current_zero)
+        bind_caption(self.zero_button, 'setToolTip', caption('先将输出设为 1.00 V 并开启，确认无负载（0 µA）。采集约 2 秒；保存时输出会短暂关闭，完成后恢复 1.00 V。'))
+        output_layout.addWidget(self.zero_button)
         self.control_feedback = label("", "ControlFeedback", True)
         self.control_feedback.setVisible(False)
         output_layout.addWidget(self.control_feedback)
@@ -1224,6 +1229,7 @@ class MainWindow(QMainWindow):
         self.tick()
         worker, self.worker = self.worker, None
         self.connected = False
+        self.zero_busy = False
         self.cutoff_pending = False
         if self.battery_busy():
             self.battery_pending = False
@@ -1254,7 +1260,8 @@ class MainWindow(QMainWindow):
                 return
             messages = {"acquire": tr('正在启用电脑控制…'), "release": tr('正在关闭输出并释放控制…'),
                         "voltage": tr('正在应用电压…'), "on": tr('正在请求开启输出…'),
-                        "off": tr('正在请求关闭输出…'), "range": tr('正在应用量程…'), "clear": tr('正在清除故障…')}
+                        "off": tr('正在请求关闭输出…'), "range": tr('正在应用量程…'), "clear": tr('正在清除故障…'),
+                        "current_zero": tr('正在启动电流零点校准…')}
             if name in messages:
                 self.pending_actions[name] = args
                 self.show_control_feedback(messages[name], "pending")
@@ -1268,6 +1275,12 @@ class MainWindow(QMainWindow):
         set_visual_state(self.control_feedback, "level", level)
         self.control_feedback.setVisible(bool(str(text)))
         self.control_feedback_until = time.monotonic()+2.5 if level == 'success' else 0
+
+    def start_current_zero(self):
+        if not self.status or self.status.range > 3:
+            return
+        backup_dir = self.record_dir/'CalibrationBackups'/'DEMO' if self.metadata and self.metadata['demo'] else self.record_dir/'CalibrationBackups'/'Devices'
+        self.send('current_zero', self.status.range, str(backup_dir))
 
     def apply_target(self):
         self.send("voltage", round(self.target.value()*1e6))
@@ -1306,6 +1319,18 @@ class MainWindow(QMainWindow):
         if 'current_rule' in data:
             self.cutoff_result = data['current_rule']
             self.cutoff_pending = False
+        if 'zero_event' in data:
+            event = data['zero_event']
+            self.zero_event = event
+            self.zero_busy = event['state'] == 'capturing'
+            if event['state'] == 'capturing':
+                self.show_control_feedback(caption('正在采集零点，请保持无负载…'), 'pending')
+            elif event['state'] == 'complete':
+                label = RANGE_NAMES[event['range']]
+                self.show_control_feedback(caption('电流零点校准完成 · {0}', str(label)), 'success')
+                self.statusBar().showMessage(tr('零点已写入设备并完成读回校验。备份：{0}', str(event.get('backup') or tr('未改动，无需备份'))), 8000)
+            elif event['state'] == 'error':
+                self.show_control_feedback(event['message'], 'error')
         if "firmware_update" in data:
             update = data["firmware_update"]
             self.firmware_state = update["state"]
@@ -1365,7 +1390,8 @@ class MainWindow(QMainWindow):
                             "voltage": tr('电压已应用：{0} V', f'{self.status.setpoint_uV / 1000000.0:.3f}') if self.status else tr('电压请求已确认'),
                             "on": tr('开启请求已确认'), "off": tr('关闭请求已确认'),
                             "range": tr('量程已应用'), "clear": tr('故障清除请求已确认')}
-                self.show_control_feedback(messages[name] if ok else tr('操作未完成，请在设备设置中查看详情'), "success" if ok else "error")
+                if name != 'current_zero':
+                    self.show_control_feedback(messages[name] if ok else tr('操作未完成，请在设备设置中查看详情'), "success" if ok else "error")
                 if name == "voltage":
                     self.voltage_feedback = ("success" if ok else "error", time.monotonic()+1.5)
         for at, level, text in data["logs"]:
@@ -1508,6 +1534,16 @@ class MainWindow(QMainWindow):
         self.clear_fault.setEnabled(bool(remote and not pending and self.status.fault_flags and self.status.output in (0, 4)))
         self.clear_fault.setVisible(bool(connected and self.status and self.status.fault_flags))
         self.fault_label.setVisible(bool(connected and self.status and self.status.fault_flags))
+        active_recording = bool(self.recording and self.recording.get('state') in ('recording', 'saving'))
+        zero_supported = bool(self.metadata and self.metadata.get('caps', {}).get('features', 0) & 0x2000)
+        self.zero_button.setEnabled(bool(fresh and zero_supported and self.status.output == 2
+                                         and self.status.setpoint_uV == 1_000_000
+                                         and not self.status.fault_flags and not pending and not self.zero_busy
+                                         and not active_recording and not self.cal_editor.busy))
+        self.zero_button.setText(tr('正在采集零点…') if self.zero_busy else tr('电流清零'))
+        zero_tip = ('输出设为 1.00 V 并开启，确认已移除负载（0 µA）。采集约 2 秒；保存时输出短暂关闭，完成后恢复 1.00 V。'
+                    if remote else '请先接管设备，将输出设为 1.00 V 并开启，确认无负载（0 µA）；点击后自动接管并采集约 2 秒。保存时输出短暂关闭，完成后恢复 1.00 V。')
+        bind_caption(self.zero_button, 'setToolTip', caption(zero_tip) if zero_supported else caption('此功能需要固件 v0.4.22 或更新版本。'))
         self.reset_button.setEnabled(remote and not pending)
         self.read_cal_button.setEnabled(connected and not self.cal_editor.busy)
         self.export_cal_button.setEnabled(bool(self.metadata))

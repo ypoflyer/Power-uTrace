@@ -1,0 +1,4 @@
+-r requirements.txt
+PyInstaller>=6.12,<7
+packaging>=24
+fonttools>=4.60,<5

@@ -141,12 +141,50 @@ class DeviceWorker(QThread):
         self.last_status = None
         self.next_status = 0
         self.capture = None
+        self.capture_mode = None
+        self.zero_backup_dir = None
+        self.zero_restore_auto = False
+        self.zero_restore_output = False
 
         self.rule_directory = None
         self.next_rule_poll = 0.0
         self.battery = None
         self.next_battery_poll = 0.0
         self.battery_valid_at = 0.0
+
+    def _restore_zero_auto_range(self):
+        # The zero capture starts with 1.00 V output enabled. The flash
+        # transaction may leave it off; normalize range with output off, then
+        # wait for a fresh FAST frame before restarting the regulator.
+        restore_auto = self.zero_restore_auto
+        restore_output = self.zero_restore_output
+        self.zero_restore_auto = False
+        self.zero_restore_output = False
+        errors = []
+        try:
+            status = self.session.refresh_status()
+            self.session.set_output(False)
+            if restore_auto:
+                status = self.session.set_range(0)
+        except (CommandError, OSError, RuntimeError, ValueError) as exc:
+            errors.append(str(exc))
+        if restore_output and not errors:
+            try:
+                self.session.wait_for_fresh_fast_sample()
+            except (CommandError, OSError, RuntimeError, ValueError, TimeoutError) as exc:
+                errors.append(tr('等待新的 FAST 采样失败：{0}', str(exc)))
+        if restore_output and not errors:
+            try:
+                status = self.session.set_output(True)
+            except (CommandError, OSError, RuntimeError, ValueError) as exc:
+                errors.append(tr('恢复 1.00 V 输出失败：{0}', str(exc)))
+        if errors:
+            message = tr('零点已结束，但恢复设备状态失败：{0}', '；'.join(errors))
+            self.mailbox.log('ERROR', message)
+            self.mailbox.publish(zero_event=dict(state='error', message=message))
+        else:
+            self.publish_status(status)
+            self.mailbox.log('INFO', tr('零点校准完成，已恢复设备状态'))
 
     def publish_battery(self, state):
         run = self.battery
@@ -216,6 +254,8 @@ class DeviceWorker(QThread):
     def submit(self, name, *args):
         if name == "off":
             self.command_epoch += 1
+            if self.capture_mode == 'current_zero':
+                self.zero_restore_output = False
         self.order += 1
         try:
             self.actions.put_nowait((0 if name == "off" else 1, self.order, name, args, self.command_epoch))
@@ -225,6 +265,7 @@ class DeviceWorker(QThread):
             return False
 
     def request_stop(self):
+        self.zero_restore_output = False
         self.stop.set()
 
     def log(self, level, message):
@@ -272,9 +313,9 @@ class DeviceWorker(QThread):
     def action(self, name, args):
         s = self.session
         if self.battery and name in ('on', 'voltage', 'range', 'clear', 'reset', 'cal_capture',
-                                     'cal_selfload_capture', 'cal_write', 'rule_start', 'battery_start'):
+                                     'cal_selfload_capture', 'cal_write', 'current_zero', 'rule_start', 'battery_start'):
             raise RuntimeError('Battery simulation is running')
-        if self.rule_directory is not None and name in ('on', 'voltage', 'range', 'cal_capture', 'cal_selfload_capture', 'cal_write'):
+        if self.rule_directory is not None and name in ('on', 'voltage', 'range', 'cal_capture', 'cal_selfload_capture', 'cal_write', 'current_zero'):
             raise RuntimeError('Stop the cutoff test before changing output or running calibration')
         if name == "acquire":
             self.publish_status(s.acquire())
@@ -328,12 +369,41 @@ class DeviceWorker(QThread):
         elif name == "calibration":
             s.read_calibration()
             self.mailbox.publish(metadata=s.metadata())
+        elif name == 'current_zero':
+            if self.capture or self.recorder or self.rule_directory is not None or self.battery:
+                raise RuntimeError(tr('请先停止记录或当前测试，再进行电流清零'))
+            range_id, backup_dir = args
+            status = s.refresh_status()
+            if status.output != 2 or status.setpoint_uV != 1_000_000 or status.fault_flags or status.range != range_id:
+                raise RuntimeError(tr('请先将输出设为 1.00 V 并开启，确认无负载且电流为 0 µA 后再清零'))
+            if status.owner != 1:
+                status = s.acquire()
+            if status.output != 2 or status.setpoint_uV != 1_000_000 or status.fault_flags or status.range != range_id:
+                raise RuntimeError(tr('请先将输出设为 1.00 V 并开启，确认无负载且电流为 0 µA 后再清零'))
+            if not s.caps.features & 0x2000:
+                raise RuntimeError(tr('电流零点清零需要固件 v0.4.22 或更新版本'))
+            self.zero_restore_auto = not bool(status.range_mode)
+            self.zero_restore_output = True
+            try:
+                if self.zero_restore_auto:
+                    # Freeze the no-load range while collecting its raw codes.
+                    status = s.set_range(range_id + 1)
+                s.set_ads_interval(100000)
+                self.capture = RawCapture(status, 1, range_id, 0, 0)
+            except Exception:
+                self._restore_zero_auto_range()
+                raise
+            self.capture_mode = 'current_zero'
+            self.zero_backup_dir = backup_dir
+            self.mailbox.publish(zero_event=dict(state='capturing'))
+            self.mailbox.log('INFO', tr('开始采集当前量程零点；请保持无负载'))
         elif name == 'cal_capture':
             if self.capture:
                 raise RuntimeError(tr('正在采点，请等待完成'))
             # Preserve the previous calibration cadence; display uses full ADS rate.
             s.set_ads_interval(100000)
             self.capture = RawCapture(s.refresh_status(), *args)
+            self.capture_mode = 'calibration'
             self.mailbox.calibration_event('capturing', message=caption('正在采集两路原始数据（2 秒）…'))
         elif name == 'cal_selfload_capture':
             if self.capture or self.recorder:
@@ -345,10 +415,12 @@ class DeviceWorker(QThread):
                 raise ValueError(tr('设备校准已改变，请保存测量数据后重置本次采点'))
             self.capture = SelfloadCapture(s.refresh_status(), reference, range_id,
                                           expected_base, s.info, s.caps)
+            self.capture_mode = 'selfload'
             s.set_ads_interval(100000)
             self.mailbox.calibration_event('capturing', message=caption('正在采集精密电流和电压（10 秒），请保持负载和标准表读数稳定…'))
         elif name == 'cal_cancel':
             self.capture = None
+            self.capture_mode = None
             self.mailbox.calibration_event('cancelled', message=caption('采点已取消'))
         elif name == 'cal_write':
             if self.recorder or self.capture:
@@ -393,11 +465,13 @@ class DeviceWorker(QThread):
                     pass
                 else:
                     try:
-                        if epoch != self.command_epoch and name in ("on", "voltage", "range", "acquire", "clear", "reset", 'cal_capture', 'cal_selfload_capture', 'cal_write', 'rule_start', 'battery_start'):
+                        if epoch != self.command_epoch and name in ("on", "voltage", "range", "acquire", "clear", "reset", 'cal_capture', 'cal_selfload_capture', 'cal_write', 'current_zero', 'rule_start', 'battery_start'):
                             self.log("INFO", tr('关闭输出请求已取消排队操作：{0}', str(name)))
                             self.mailbox.result(name, False)
                             if name.startswith('cal_'):
                                 self.mailbox.calibration_event('error', message=caption('关闭输出请求已取消排队的校准操作'))
+                            if name == 'current_zero':
+                                self.mailbox.publish(zero_event=dict(state='error', message=tr('关闭输出请求已取消清零操作')))
                             continue
                         self.action(name, args)
                         self.mailbox.result(name, True)
@@ -406,6 +480,8 @@ class DeviceWorker(QThread):
                         self.mailbox.result(name, False)
                         if name.startswith('cal_'):
                             self.mailbox.calibration_event('error', message=str(exc))
+                        if name == 'current_zero':
+                            self.mailbox.publish(zero_event=dict(state='error', message=str(exc)))
                         if exc.status in (10, 11, 12):
                             raise
                     except (ValueError, RuntimeError) as exc:
@@ -413,6 +489,8 @@ class DeviceWorker(QThread):
                         self.mailbox.result(name, False)
                         if name.startswith('cal_'):
                             self.mailbox.calibration_event('error', message=str(exc))
+                        if name == 'current_zero':
+                            self.mailbox.publish(zero_event=dict(state='error', message=str(exc)))
                     except OSError as exc:
                         if not name.startswith("record_"):
                             raise
@@ -435,16 +513,35 @@ class DeviceWorker(QThread):
                     self.next_rule_poll = now + 0.15
                 if self.capture and now >= self.capture.deadline:
                     capture = self.capture
+                    mode = self.capture_mode
                     try:
                         capture.check_status(self.session.refresh_status())
                         point = capture.finish()
-                        guided = isinstance(capture, SelfloadCapture)
-                        self.mailbox.calibration_event('selfload_point' if guided else 'point', point=point,
-                            message=caption('本点测量完成，请调整至下一电压，并调整负载保持同电流。') if guided else tr('采点完成，已保存 FAST 和 ADS 两路均值'))
+                        if mode == 'current_zero':
+                            result = self.session.zero_current(point.range, point.raw_fast, point.raw_ads,
+                                                               self.zero_backup_dir, restore_output=False)
+                            self.last_samples.clear()
+                            self.mailbox.publish(metadata=self.session.metadata(), status=self.session.status,
+                                                 status_host=time.monotonic())
+                            message = tr('零点已更新并保存') if result['changed'] else tr('当前量程零点没有变化')
+                            self.mailbox.publish(zero_event=dict(state='complete', message=message,
+                                range=point.range, fast=point.raw_fast, ads=point.raw_ads,
+                                revision=result['revision'], backup=result['backup']))
+                        else:
+                            guided = isinstance(capture, SelfloadCapture)
+                            self.mailbox.calibration_event('selfload_point' if guided else 'point', point=point,
+                                message=caption('本点测量完成，请调整至下一电压，并调整负载保持同电流。') if guided else tr('采点完成，已保存 FAST 和 ADS 两路均值'))
                     except (ValueError, RuntimeError) as exc:
-                        self.mailbox.calibration_event('error', message=str(exc))
+                        if mode == 'current_zero':
+                            self.mailbox.publish(zero_event=dict(state='error', message=str(exc)))
+                        else:
+                            self.mailbox.calibration_event('error', message=str(exc))
                     finally:
+                        if mode == 'current_zero':
+                            self._restore_zero_auto_range()
                         self.capture = None
+                        self.capture_mode = None
+                        self.zero_backup_dir = None
                 if now-self.session.last_rx > 1.2:
                     self.publish_status(self.session.refresh_status())
                 if self.session.calibration and self.last_status and self.last_status.cal_rev != self.session.calibration.revision:
@@ -466,6 +563,8 @@ class DeviceWorker(QThread):
             self.log("ERROR", tr('连接结束：{0}', str(exc)))
         finally:
             if self.session:
+                if self.zero_restore_auto:
+                    self._restore_zero_auto_range()
                 if self.battery:
                     try:
                         self.stop_battery('interrupted')

@@ -89,6 +89,7 @@ class DeviceSession:
         self.closed = False
         self.ads_interval_us = None
         self.command_trace = []
+        self.fast_sample_count = 0
 
     def poll(self):
         for f in self.decoder.feed(self.transport.read()):
@@ -100,6 +101,8 @@ class DeviceSession:
                 if len(self.replies) < 8:
                     self.replies[(f.opcode, f.seq)] = f
             elif f.kind in (3, 4):
+                if f.kind == 3 and f.opcode == 0x8001 and len(f.payload) >= 32:
+                    self.fast_sample_count += 1
                 if f.opcode == 0x8003 or (f.kind == 4 and len(f.payload) == 120):
                     self.status = Status.parse(f.payload)
                     self.remote = self.status.owner == 1
@@ -158,17 +161,95 @@ class DeviceSession:
         return self.calibration
 
     def start_streams(self):
+        if self.ads_interval_us is None:
+            self.ads_interval_us = 10000
         for payload in (struct.pack("<BBHI", 1, 1, 32, self.caps.raw_period_us),
-                        struct.pack("<BBHI", 2, 2, 1, 10000),
+                        struct.pack("<BBHI", 2, 2, 1, self.ads_interval_us),
                         struct.pack("<BBHI", 3, 0, 1, 100000)):
             self.command(0x0201, payload)
-        self.ads_interval_us = 10000
-
     def set_ads_interval(self, interval_us):
         if self.ads_interval_us != interval_us:
             self.command(0x0201, struct.pack("<BBHI", 2, 2, 1, interval_us))
             self.ads_interval_us = interval_us
 
+    def wait_for_fresh_fast_sample(self, timeout=1.0):
+        """Wait for a FAST stream frame received after the current operation began."""
+        baseline = self.fast_sample_count
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            self.poll()
+            if self.fast_sample_count > baseline:
+                return
+        raise TimeoutError(tr('恢复 FAST 电流采样超时；输出保持关闭，请检查数据流或重新连接设备'))
+
+    def zero_current(self, range_id, fast_zero, ads_zero, backup_dir, restore_output=True):
+        """Persist a no-load raw-code zero for both ADC paths in one current range."""
+        self.require_remote()
+        if not self.caps.features & 0x2000:
+            raise RuntimeError(tr('电流零点清零需要固件 v0.4.22 或更新版本'))
+        if range_id not in range(4):
+            raise ValueError(tr('电流量程无效'))
+        status = self.refresh_status()
+        if status.output != 2 or status.setpoint_uV != 1_000_000 or status.fault_flags or status.range != range_id:
+            raise RuntimeError(tr('请先将输出设为 1.00 V 并开启，确认无负载且电流为 0 µA 后再清零'))
+        base_blob = bytes.fromhex(self.read_calibration().raw_hex)
+        base = self.calibration.revision
+        candidate = bytearray(base_blob)
+        struct.pack_into('<f', candidate, 52+16*range_id, fast_zero)
+        struct.pack_into('<f', candidate, 52+16*(4+range_id), ads_zero)
+        if candidate == base_blob:
+            return dict(revision=base, changed=False, backup='')
+        try:
+            backup_path = Path(backup_dir)
+            backup_path.mkdir(parents=True, exist_ok=True)
+            backup_path = backup_path/f"{self.info.uid}_rev{base}_{time.time_ns()}.json"
+            with backup_path.open('x', encoding='utf-8') as file:
+                json.dump(dict(self.metadata(), calibration_backup=True), file, ensure_ascii=False, indent=2)
+                file.flush()
+                os.fsync(file.fileno())
+        except OSError as exc:
+            raise RuntimeError(tr('保存校准备份失败，尚未清零：{0}', str(exc))) from exc
+        payload = struct.pack('<IB3xff', base, range_id, fast_zero, ads_zero)
+        # Capture at 1 V, then briefly stop output and streams for the protected flash write.
+        self.command(0x0202, b'\0')
+        transaction_error = None
+        try:
+            self.set_output(False)
+            reply = self.command(0x0506, payload)
+            if len(reply) != 8:
+                raise RuntimeError(tr('固件清零应答长度错误'))
+            revision, crc = struct.unpack('<II', reply)
+            self.read_calibration()
+            expected = bytearray(candidate)
+            struct.pack_into('<I', expected, 4, revision)
+            actual = bytes.fromhex(self.calibration.raw_hex)
+            if actual != bytes(expected) or zlib.crc32(actual) != crc:
+                raise RuntimeError(tr('电流零点写入后读回校验失败，请重新读取设备校准表'))
+        except Exception as exc:
+            transaction_error = exc
+            raise
+        finally:
+            restore_error = None
+            try:
+                self.start_streams()
+            except Exception as exc:
+                restore_error = tr('恢复数据采样失败：{0}', str(exc))
+            if restore_error is None and restore_output:
+                try:
+                    self.wait_for_fresh_fast_sample()
+                except Exception as exc:
+                    restore_error = tr('等待新的 FAST 采样失败：{0}', str(exc))
+                if restore_error is None:
+                    try:
+                        self.set_output(True)
+                    except Exception as exc:
+                        restore_error = tr('恢复 1.00 V 输出失败：{0}', str(exc))
+            if restore_error is not None:
+                if transaction_error is not None:
+                    raise RuntimeError(tr('清零失败：{0}；{1}', str(transaction_error), restore_error)) from transaction_error
+                raise RuntimeError(tr('零点写入已验证，但{0}', restore_error))
+        self.refresh_status()
+        return dict(revision=revision, changed=(revision != base), backup=str(backup_path))
     def write_calibration(self, candidate, expected_base, backup_dir, progress=lambda text: None):
         """Atomic firmware transaction; never enable output or infer success from ACK alone."""
         from .calibration import validate_blob
