@@ -71,6 +71,7 @@ class GuiTests(unittest.TestCase):
             before = w.status.cal_rev
             self.click(w.zero_button)
             self.wait(lambda: w.zero_event and w.zero_event['state'] == 'complete', timeout=5)
+            self.wait(lambda: w.status and w.status.output == 2 and w.status.setpoint_uV == 1_000_000)
             transport = w.worker.session.transport
             self.assertEqual(w.zero_event['revision'], before+1)
             self.assertEqual(transport.range_mode, 0)

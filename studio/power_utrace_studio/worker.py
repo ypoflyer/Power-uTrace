@@ -185,6 +185,7 @@ class DeviceWorker(QThread):
         else:
             self.publish_status(status)
             self.mailbox.log('INFO', tr('零点校准完成，已恢复设备状态'))
+        return not errors
 
     def publish_battery(self, state):
         run = self.battery
@@ -514,6 +515,7 @@ class DeviceWorker(QThread):
                 if self.capture and now >= self.capture.deadline:
                     capture = self.capture
                     mode = self.capture_mode
+                    zero_completion = None
                     try:
                         capture.check_status(self.session.refresh_status())
                         point = capture.finish()
@@ -524,9 +526,9 @@ class DeviceWorker(QThread):
                             self.mailbox.publish(metadata=self.session.metadata(), status=self.session.status,
                                                  status_host=time.monotonic())
                             message = tr('零点已更新并保存') if result['changed'] else tr('当前量程零点没有变化')
-                            self.mailbox.publish(zero_event=dict(state='complete', message=message,
+                            zero_completion = dict(state='complete', message=message,
                                 range=point.range, fast=point.raw_fast, ads=point.raw_ads,
-                                revision=result['revision'], backup=result['backup']))
+                                revision=result['revision'], backup=result['backup'])
                         else:
                             guided = isinstance(capture, SelfloadCapture)
                             self.mailbox.calibration_event('selfload_point' if guided else 'point', point=point,
@@ -538,7 +540,9 @@ class DeviceWorker(QThread):
                             self.mailbox.calibration_event('error', message=str(exc))
                     finally:
                         if mode == 'current_zero':
-                            self._restore_zero_auto_range()
+                            restored = self._restore_zero_auto_range()
+                            if restored and zero_completion is not None:
+                                self.mailbox.publish(zero_event=zero_completion)
                         self.capture = None
                         self.capture_mode = None
                         self.zero_backup_dir = None

@@ -1,6 +1,6 @@
 # Power-uTrace
 
-[Download Power-uTrace Studio v0.1.39](https://github.com/ypoflyer/Power-uTrace/releases/tag/studio-v0.1.39) · [Firmware v0.4.20 downloads](https://github.com/ypoflyer/Power-uTrace/releases/tag/v2026.12.15)
+[Download Power-uTrace Studio v0.1.40](https://github.com/ypoflyer/Power-uTrace/releases/tag/studio-v0.1.40) · [Firmware v0.4.20 downloads](https://github.com/ypoflyer/Power-uTrace/releases/tag/v2026.12.15)
 
 ## License / 许可
 
@@ -34,7 +34,7 @@ You may copy, share, and adapt the licensed materials for noncommercial purposes
 | [mechanical](mechanical/) | Nine STL files in millimeters. Front cover, rear cover, A101 button cap, and acrylic cover are enclosure parts. The PCB assembly, LCD module, banana binding post, nut, and screw are assembly references. |
 | [manuals](manuals/) | [Five-language Power-uTrace Studio v0.1.32 user manual](manuals/Power-uTrace-Studio-v0.1.32-User-Manual-Five-Languages.pdf). |
 | [firmware](firmware/) | STM32F103 application v0.4.20 and USB bootloader source. |
-| [studio](studio/) | Power-uTrace Studio v0.1.39 source for Windows, macOS, and Linux. |
+| [studio](studio/) | Power-uTrace Studio v0.1.40 source for Windows, macOS, and Linux. |
 | [testing](testing/) | Dated hardware test reports and measurement evidence. |
 
 ## Firmware
