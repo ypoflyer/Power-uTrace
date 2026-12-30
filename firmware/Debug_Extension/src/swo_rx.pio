@@ -1,0 +1,19 @@
+.program swo_rx
+    wait 1 pin 0
+.wrap_target
+start:
+    wait 0 pin 0
+    mov isr, null
+    set x, 7 [9]
+bitloop:
+    in pins, 1
+    jmp x-- bitloop [6]
+    jmp pin stop_ok
+    in null, 1
+    push block
+    wait 1 pin 0
+    jmp start
+stop_ok:
+    in pins, 1
+    push block
+.wrap

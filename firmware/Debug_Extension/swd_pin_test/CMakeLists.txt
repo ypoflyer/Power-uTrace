@@ -1,0 +1,32 @@
+cmake_minimum_required(VERSION 3.20)
+set(EXT_ROOT "${CMAKE_CURRENT_LIST_DIR}/..")
+list(APPEND PICO_BOARD_HEADER_DIRS "${EXT_ROOT}/boards")
+set(PICO_BOARD power_utrace_senior CACHE STRING "Senior RP2040")
+set(PICO_NO_PICOTOOL 1)
+set(PICO_SDK_PATH "$ENV{PICO_SDK_PATH}" CACHE PATH "Raspberry Pi Pico SDK")
+include("${PICO_SDK_PATH}/external/pico_sdk_import.cmake")
+project(swd_pin_test C CXX ASM)
+set(CMAKE_C_STANDARD 11)
+pico_sdk_init()
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_executable(swd_pin_test main.c "${EXT_ROOT}/src/usb.c")
+target_include_directories(swd_pin_test PRIVATE "${EXT_ROOT}/src")
+target_compile_definitions(swd_pin_test PRIVATE EXT_USB_VID=0xCAFE EXT_USB_PID=0x4002 SWD_PIN_TEST=1)
+option(SWD_LOOPBACK "Drive SWCLK only and sample SWDIO with a jumper" OFF)
+if(SWD_LOOPBACK)
+    target_sources(swd_pin_test PRIVATE loopback.c)
+    target_compile_definitions(swd_pin_test PRIVATE SWD_LOOPBACK=1)
+endif()
+target_compile_options(swd_pin_test PRIVATE -Wall -Wextra)
+target_link_libraries(swd_pin_test PRIVATE pico_stdlib pico_unique_id pico_bootrom
+    hardware_adc hardware_clocks hardware_pio tinyusb_device)
+set_property(TARGET swd_pin_test PROPERTY LINKER_LANGUAGE C)
+pico_enable_stdio_usb(swd_pin_test 0)
+pico_enable_stdio_uart(swd_pin_test 0)
+pico_add_extra_outputs(swd_pin_test)
+set_property(TARGET swd_pin_test APPEND PROPERTY LINK_DEPENDS "${EXT_ROOT}/tools/uf2.py")
+add_custom_command(TARGET swd_pin_test POST_BUILD
+    BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/swd_pin_test.uf2"
+    COMMAND "${Python3_EXECUTABLE}" "${EXT_ROOT}/tools/uf2.py"
+        "${CMAKE_CURRENT_BINARY_DIR}/swd_pin_test.bin" "${CMAKE_CURRENT_BINARY_DIR}/swd_pin_test.uf2"
+    VERBATIM)
